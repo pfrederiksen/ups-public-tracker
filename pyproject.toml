@@ -1,0 +1,46 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ups-public-tracker"
+version = "0.1.0"
+description = "Experimental anonymous UPS tracking client using UPS's public web flow"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{ name = "Paul Frederiksen" }]
+keywords = ["ups", "package-tracking", "shipping"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+]
+dependencies = [
+  "curl-cffi>=0.13",
+  "playwright>=1.50",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.9"]
+
+[project.scripts]
+ups-public-track = "ups_public_tracker.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/pfrederiksen/ups-public-tracker"
+Repository = "https://github.com/pfrederiksen/ups-public-tracker"
+Issues = "https://github.com/pfrederiksen/ups-public-tracker/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ups_public_tracker"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"

@@ -1,0 +1,25 @@
+{
+  "trackDetails": [
+    {
+      "progressBarType": "InTransit",
+      "scheduledDeliveryDateDetail": {
+        "monthCMSKey": "cms.stapp.jul",
+        "dayNum": "31"
+      },
+      "shipmentProgressActivities": [
+        {
+          "activityScan": "On the Way",
+          "activityDate": "07/29/2026",
+          "activityTime": "4:12 P.M.",
+          "location": {
+            "address": {
+              "city": "Hodgkins",
+              "stateProvince": "IL",
+              "country": "US"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
