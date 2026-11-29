@@ -2,11 +2,15 @@
 
 # ups-public-tracker
 
-Experimental Python client for retrieving UPS package status through the same
-anonymous public web flow used by `ups.com`.
+[![CI](https://github.com/pfrederiksen/ups-public-tracker/actions/workflows/ci.yml/badge.svg)](https://github.com/pfrederiksen/ups-public-tracker/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 
-It does **not** require a UPS login, developer account, OAuth client, API key,
-or shipper account.
+Experimental Python client for retrieving UPS package status through the same
+anonymous public web flow used by `ups.com`. It bootstraps CSRF state in local
+Chromium, then replays the page's `GetStatus` request with a Chrome-compatible
+TLS fingerprint so you can look up a single `1Z…` tracking number without a UPS
+login, developer account, OAuth client, API key, or shipper account.
 
 > [!WARNING]
 > This project uses an undocumented UPS web endpoint. It can change or stop
@@ -35,18 +39,43 @@ antibot-token vendor is used.
 
 ## Status
 
-Alpha. The transport has produced live UPS-owned tracking data, and the parser
-is covered by sanitized fixtures. The endpoint remains undocumented and should
-not be treated as an SLA-backed service.
+Alpha (`0.1.0`). The transport has produced live UPS-owned tracking data, and
+the parser is covered by sanitized fixtures. The endpoint remains undocumented
+and should not be treated as an SLA-backed service. CI runs on Python 3.10,
+3.11, and 3.12.
 
 ## Installation
 
-Python 3.10 or newer is required.
+Python 3.10 or newer is required. After installing the package, install the
+Playwright Chromium browser once on the machine that will run lookups.
+
+### From a local clone (pip)
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 pip install -e .
+playwright install chromium
+```
+
+### From Git (pip)
+
+```bash
+pip install "git+https://github.com/pfrederiksen/ups-public-tracker.git"
+playwright install chromium
+```
+
+### Isolated CLI tools (pipx)
+
+```bash
+pipx install git+https://github.com/pfrederiksen/ups-public-tracker.git
+pipx runpip ups-public-tracker playwright install chromium
+```
+
+### uv
+
+```bash
+uv pip install -e .
 playwright install chromium
 ```
 
@@ -57,13 +86,15 @@ dependencies:
 playwright install --with-deps chromium
 ```
 
-## CLI
+## Quick start
+
+### CLI
 
 ```bash
 ups-public-track 1Z999AA10123456784
 ```
 
-The command prints JSON:
+The command prints indented JSON on success:
 
 ```json
 {
@@ -88,17 +119,36 @@ Chromium:
 ups-public-track --headed 1Z999AA10123456784
 ```
 
-## Python
+Raise the browser and HTTP timeout (seconds; default `20`):
+
+```bash
+ups-public-track --timeout 40 1Z999AA10123456784
+```
+
+Show built-in help:
+
+```bash
+ups-public-track --help
+```
+
+### Python
 
 ```python
-from ups_public_tracker import UPSClient
+from ups_public_tracker import UPSClient, UPSTrackingError
 
 client = UPSClient(
     headless=True,
     timeout_seconds=20,
     minimum_interval_seconds=120,
 )
-result = client.track("1Z999AA10123456784")
+try:
+    result = client.track("1Z999AA10123456784")
+except ValueError:
+    # Invalid tracking-number shape
+    raise
+except UPSTrackingError:
+    # Missing CSRF state, HTTP failure, or unusable payload
+    raise
 
 print(result.status)
 print(result.expected_delivery)
@@ -106,9 +156,49 @@ for event in result.history:
     print(event.timestamp, event.location, event.status)
 ```
 
-`minimum_interval_seconds` defaults to 120 seconds between calls made by the
-same client instance. That is intentionally conservative. Applications should
-also cache results and coordinate limits across processes.
+Public exports: `UPSClient`, `UPSTrackingError`, `TrackingResult`, and
+`ScanEvent`.
+
+## Configuration
+
+There are no environment variables or config files. Behavior is controlled by
+CLI flags and `UPSClient` constructor arguments.
+
+| Setting | CLI | Python | Default | Notes |
+| --- | --- | --- | --- | --- |
+| Tracking number | positional `tracking_number` | `track(tracking_number)` | required | Must match `1Z` + 16 alphanumeric characters (18 total), case-insensitive |
+| Headed browser | `--headed` | `headless=False` | headless (`True`) | Shows the Playwright Chromium window used for CSRF bootstrap |
+| Timeout | `--timeout SECONDS` | `timeout_seconds=…` | `20` | Applies to page load and the `GetStatus` HTTP call |
+| Minimum interval | _(CLI uses default)_ | `minimum_interval_seconds=…` | `120` | Seconds between `track()` calls on the same client instance; set `0` to disable |
+
+`minimum_interval_seconds` is intentionally conservative. Applications should
+also cache results and coordinate limits across processes. The CLI constructs a
+fresh `UPSClient` per invocation and therefore uses the 120-second default only
+if you reuse a client in Python.
+
+Locale is fixed to `en_US` for the tracking page and API request.
+
+## Output and exit codes
+
+### Result shape
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `tracking_number` | `str` | Normalized uppercase tracking number |
+| `status` | `str` | Current package status text when available |
+| `location` | `str` | First non-empty location from scan history |
+| `expected_delivery` | `str` | Delivery date string when present, or a scheduled `YYYY-MM-DD` derived from the payload |
+| `history` | `list[ScanEvent]` | Up to 10 scan events (`timestamp`, `location`, `status`) |
+
+### CLI exit codes
+
+| Code | When |
+| --- | --- |
+| `0` | Lookup succeeded; JSON written to stdout |
+| non-zero | Invalid arguments, invalid tracking number (`ValueError`), transport/parser failure (`UPSTrackingError`), or other uncaught error |
+
+The CLI does not swallow exceptions: failures surface as a traceback and a
+non-zero process exit status.
 
 ## Failure behavior
 
@@ -125,20 +215,31 @@ Do not respond by retrying rapidly. Back off for hours, not seconds.
 ## Privacy
 
 A tracking number is personal operational data. Avoid logging it unnecessarily.
-Fixtures in this repository use synthetic numbers and sanitized payloads.
-The library does not persist cookies, browser profiles, or responses.
+Fixtures in this repository use synthetic numbers and sanitized payloads
+(`tests/fixtures/get_status.json`). The library does not persist cookies,
+browser profiles, or responses.
 
 ## Development
 
 ```bash
+python -m venv .venv
+source .venv/bin/activate
 pip install -e ".[dev]"
+playwright install chromium
 ruff check .
 pytest -q
 ```
 
+Dev extras install `pytest` and `ruff` (see `pyproject.toml`). CI
+(`.github/workflows/ci.yml`) runs the same `ruff check .` and `pytest -q`
+commands on Python 3.10–3.12 for every push and pull request.
+
 Live tests are intentionally absent from CI. Public CI should not repeatedly
 probe a carrier endpoint, and a real tracking number should never be stored in
 repository secrets merely to prove the transport still works.
+
+There is no automated release or publish workflow in this repository. Version
+`0.1.0` is declared in `pyproject.toml`.
 
 ## Scope and non-goals
 
@@ -172,5 +273,7 @@ If UPS changes the payload, add a redacted fixture and parser test with the fix.
 
 ## License
 
-MIT. UPS and the UPS logo are trademarks of United Parcel Service of America,
-Inc. This project is independent and unaffiliated.
+MIT License. Copyright (c) 2026 Paul Frederiksen. See [LICENSE](LICENSE).
+
+UPS and the UPS logo are trademarks of United Parcel Service of America, Inc.
+This project is independent and unaffiliated.
